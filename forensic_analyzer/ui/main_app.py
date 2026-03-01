@@ -274,12 +274,30 @@ class ForensicAnalyzerApp(tk.Tk):
 
     # ── Tab builders ─────────────────────────────────────────────
 
+    def _make_tab_header(self, parent, icon, title, description):
+        """Create a consistent header bar for each tab with icon, title, and description."""
+        hdr = tk.Frame(parent, bg=DARK_SURFACE, padx=12, pady=8)
+        hdr.columnconfigure(1, weight=1)
+        tk.Label(hdr, text=icon, bg=DARK_SURFACE, fg=DARK_ACCENT,
+                 font=("Segoe UI", 14)).grid(row=0, column=0, rowspan=2, padx=(0, 10), sticky="n")
+        tk.Label(hdr, text=title, bg=DARK_SURFACE, fg=DARK_FG,
+                 font=("Segoe UI", 11, "bold"), anchor="w").grid(row=0, column=1, sticky="w")
+        tk.Label(hdr, text=description, bg=DARK_SURFACE, fg=DARK_SUBTEXT,
+                 font=("Segoe UI", 9), anchor="w").grid(row=1, column=1, sticky="w")
+        return hdr
+
     def _build_results_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Results  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(1, weight=1)
-        sf = ttk.Frame(f); sf.grid(row=0, column=0, sticky="ew", padx=4, pady=(4, 2))
+        f.columnconfigure(0, weight=1); f.rowconfigure(2, weight=1)
+        hdr = self._make_tab_header(f, "\u2691", "Recovery Results",
+            "Recovered files from carving scan. Click a row to inspect in Hex Viewer and Byte Frequency tabs.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
+        sf = ttk.Frame(f); sf.grid(row=1, column=0, sticky="ew", padx=4, pady=(4, 2))
         ttk.Label(sf, text="Filter:").pack(side="left", padx=4)
         ttk.Entry(sf, textvariable=self.search_var, width=40).pack(side="left")
+        self.results_count_var = tk.StringVar(value="0 files")
+        tk.Label(sf, textvariable=self.results_count_var, bg=DARK_BG, fg=DARK_SUBTEXT,
+                 font=("Segoe UI", 9)).pack(side="right", padx=8)
         cols = ("index", "name", "type", "category", "offset", "size", "entropy", "sha256")
         self.tree = ttk.Treeview(f, columns=cols, show="headings", selectmode="browse")
         for c, t, w in [("index","#",50),("name","Filename",200),("type","Type",140),
@@ -287,110 +305,184 @@ class ForensicAnalyzerApp(tk.Tk):
                          ("entropy","Entropy",65),("sha256","SHA-256",180)]:
             self.tree.heading(c, text=t, command=lambda x=c: self._sort_tree(x))
             self.tree.column(c, width=w)
-        self.tree.grid(row=1, column=0, sticky="nsew", padx=4, pady=2)
+        self.tree.grid(row=2, column=0, sticky="nsew", padx=4, pady=2)
         self.tree.bind("<<TreeviewSelect>>", self._on_result_select)
         sy = ttk.Scrollbar(f, orient="vertical", command=self.tree.yview)
-        sy.grid(row=1, column=1, sticky="ns"); self.tree.configure(yscrollcommand=sy.set)
+        sy.grid(row=2, column=1, sticky="ns"); self.tree.configure(yscrollcommand=sy.set)
 
     def _build_heatmap_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Entropy Heatmap  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(0, weight=1)
-        self.heatmap_canvas = tk.Canvas(f, bg=DARK_BG, highlightthickness=0)
-        self.heatmap_canvas.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
-        self.heatmap_canvas.bind("<Configure>", lambda e: self._draw_heatmap())
-        lf = ttk.Frame(f); lf.grid(row=1, column=0, sticky="ew", padx=4, pady=2)
-        for color, label in [(HEATMAP_LOW,"Low(<4)"),(HEATMAP_MEDIUM,"Med(4-7)"),
-                              (HEATMAP_HIGH,"Compressed(7-7.9)"),(HEATMAP_CRITICAL,"Encrypted(>7.9)")]:
-            tk.Label(lf, text="  ", bg=color, width=3).pack(side="left", padx=2)
-            tk.Label(lf, text=label, bg=DARK_BG, fg=DARK_FG, font=("Segoe UI", 8)).pack(side="left", padx=(0, 8))
+        f.columnconfigure(0, weight=1); f.rowconfigure(1, weight=1)
+        hdr = self._make_tab_header(f, "\u2593", "Entropy Heatmap (Histogram)",
+            "Distribution of entropy values across disk blocks. "
+            "Green = low entropy (text/empty), Blue = medium (structured data), "
+            "Yellow = compressed, Red = encrypted/random (above threshold).")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
+        if HAS_MATPLOTLIB:
+            self.heatmap_fig = Figure(figsize=(10, 4), dpi=100, facecolor=DARK_BG)
+            self.heatmap_ax = self.heatmap_fig.add_subplot(111)
+            self.heatmap_ax.set_facecolor(DARK_ENTRY_BG)
+            self.heatmap_canvas_widget = FigureCanvasTkAgg(self.heatmap_fig, master=f)
+            self.heatmap_canvas_widget.get_tk_widget().grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
+            # Stats bar below histogram
+            self.heatmap_stats_var = tk.StringVar(value="Run an entropy scan to view the histogram.")
+            tk.Label(f, textvariable=self.heatmap_stats_var, bg=DARK_SURFACE, fg=DARK_FG,
+                     font=("Consolas", 9), padx=8, pady=4, anchor="w").grid(
+                row=2, column=0, sticky="ew", padx=4, pady=(0, 4))
+        else:
+            self.heatmap_canvas = tk.Canvas(f, bg=DARK_BG, highlightthickness=0)
+            self.heatmap_canvas.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
+            tk.Label(f, text="Install matplotlib for histogram heatmap", bg=DARK_BG,
+                     fg=DARK_WARNING).grid(row=2, column=0)
 
     def _build_entropy_graph_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Entropy Graph  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(0, weight=1)
+        f.columnconfigure(0, weight=1); f.rowconfigure(1, weight=1)
+        hdr = self._make_tab_header(f, "\u2248", "Entropy Graph",
+            "Shannon entropy plotted per block across the entire source. "
+            "The red dashed line shows the detection threshold. "
+            "Red-shaded regions indicate potential encryption or high-entropy anomalies.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
         if HAS_MATPLOTLIB:
             self.entropy_fig = Figure(figsize=(10, 3), dpi=100, facecolor=DARK_BG)
             self.entropy_ax = self.entropy_fig.add_subplot(111)
             self.entropy_ax.set_facecolor(DARK_ENTRY_BG)
             self.entropy_canvas_widget = FigureCanvasTkAgg(self.entropy_fig, master=f)
-            self.entropy_canvas_widget.get_tk_widget().grid(row=0, column=0, sticky="nsew")
+            self.entropy_canvas_widget.get_tk_widget().grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
+            self.entropy_graph_stats_var = tk.StringVar(value="Run an entropy scan to view the graph.")
+            tk.Label(f, textvariable=self.entropy_graph_stats_var, bg=DARK_SURFACE, fg=DARK_FG,
+                     font=("Consolas", 9), padx=8, pady=4, anchor="w").grid(
+                row=2, column=0, sticky="ew", padx=4, pady=(0, 4))
         else:
-            tk.Label(f, text="Install matplotlib for entropy graphs", bg=DARK_BG, fg=DARK_WARNING).grid(row=0, column=0)
+            tk.Label(f, text="Install matplotlib for entropy graphs", bg=DARK_BG, fg=DARK_WARNING).grid(row=1, column=0)
 
     def _build_diskmap_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Disk Map  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(0, weight=1)
+        f.columnconfigure(0, weight=1); f.rowconfigure(1, weight=1)
+        hdr = self._make_tab_header(f, "\u2592", "Disk Map",
+            "Visual block-level map of the source device. Each cell represents one scanned block. "
+            "Click any cell to inspect its raw bytes in the Hex Viewer tab.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
         self.diskmap_canvas = tk.Canvas(f, bg=DARK_BG, highlightthickness=0)
-        self.diskmap_canvas.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        self.diskmap_canvas.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
         self.diskmap_canvas.bind("<Configure>", lambda e: self._draw_diskmap())
         self.diskmap_canvas.bind("<Button-1>", self._on_diskmap_click)
-        lf = ttk.Frame(f); lf.grid(row=1, column=0, sticky="ew", padx=4, pady=2)
-        for color, label in [(DISKMAP_UNSCANNED,"Unscanned"),(DISKMAP_KNOWN_SIG,"Known File"),
-                              (DISKMAP_ZERO,"Zero-fill"),(DISKMAP_SLACK,"Wipe"),
-                              (DISKMAP_ANOMALY,"Anomaly")]:
-            tk.Label(lf, text="  ", bg=color, width=3).pack(side="left", padx=2)
-            tk.Label(lf, text=label, bg=DARK_BG, fg=DARK_FG, font=("Segoe UI", 8)).pack(side="left", padx=(0, 6))
+        lf = tk.Frame(f, bg=DARK_SURFACE, padx=8, pady=6)
+        lf.grid(row=2, column=0, sticky="ew", padx=4, pady=(0, 4))
+        for color, label in [(DISKMAP_UNSCANNED, "Unscanned"), (DISKMAP_KNOWN_SIG, "Known File Signature"),
+                              (DISKMAP_ZERO, "Zero-filled"), (DISKMAP_SLACK, "Wipe Pattern Detected"),
+                              (DISKMAP_ANOMALY, "High-Entropy Anomaly")]:
+            tk.Label(lf, text="\u2588\u2588", bg=DARK_SURFACE, fg=color,
+                     font=("Consolas", 10)).pack(side="left", padx=(4, 1))
+            tk.Label(lf, text=label, bg=DARK_SURFACE, fg=DARK_FG,
+                     font=("Segoe UI", 9)).pack(side="left", padx=(0, 12))
         ttk.Button(lf, text="Extract Region", command=self._extract_region).pack(side="right")
+        self.diskmap_info_var = tk.StringVar(value="")
+        tk.Label(lf, textvariable=self.diskmap_info_var, bg=DARK_SURFACE, fg=DARK_ACCENT,
+                 font=("Consolas", 9)).pack(side="right", padx=8)
 
     def _build_hex_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Hex Viewer  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(1, weight=1)
-        self.hex_info_var = tk.StringVar(value="Select a file or click a disk map region.")
-        ttk.Label(f, textvariable=self.hex_info_var, style="Subtitle.TLabel").grid(row=0, column=0, sticky="w", padx=8, pady=(4, 2))
+        f.columnconfigure(0, weight=1); f.rowconfigure(2, weight=1)
+        hdr = self._make_tab_header(f, "\u2590", "Hex Viewer",
+            "Raw hexadecimal and ASCII view of file or disk region data. "
+            "Non-zero bytes are highlighted in red. Select a file from the Results tab or click a block in the Disk Map.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
+        info_bar = tk.Frame(f, bg=DARK_SURFACE, padx=8, pady=4)
+        info_bar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=4, pady=(2, 2))
+        self.hex_info_var = tk.StringVar(value="No data loaded  |  Select a file from Results tab or click a region in the Disk Map")
+        tk.Label(info_bar, textvariable=self.hex_info_var, bg=DARK_SURFACE, fg=DARK_ACCENT,
+                 font=("Consolas", 9), anchor="w").pack(fill="x")
         self.hex_text = tk.Text(f, wrap="none", state="disabled", bg=DARK_ENTRY_BG,
                                  fg="#a6e3a1", font=("Consolas", 10), padx=8, pady=8)
-        self.hex_text.grid(row=1, column=0, sticky="nsew", padx=4, pady=2)
+        self.hex_text.grid(row=2, column=0, sticky="nsew", padx=4, pady=2)
         self.hex_text.tag_configure("nonzero", foreground="#f38ba8", font=("Consolas", 10, "bold"))
+        self.hex_text.tag_configure("header", foreground=DARK_ACCENT, font=("Consolas", 10, "bold"))
         sy = ttk.Scrollbar(f, orient="vertical", command=self.hex_text.yview)
-        sy.grid(row=1, column=1, sticky="ns"); self.hex_text.configure(yscrollcommand=sy.set)
+        sy.grid(row=2, column=1, sticky="ns"); self.hex_text.configure(yscrollcommand=sy.set)
 
     def _build_bfd_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Byte Frequency  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(0, weight=1)
+        f.columnconfigure(0, weight=1); f.rowconfigure(1, weight=1)
+        hdr = self._make_tab_header(f, "\u2587", "Byte Frequency Distribution (BFD)",
+            "Frequency of each byte value (0x00-0xFF) in the selected file. "
+            "A flat/uniform distribution suggests encryption or compression. "
+            "Spikes at specific values indicate structured or text data.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
         if HAS_MATPLOTLIB:
             self.bfd_fig = Figure(figsize=(10, 3), dpi=100, facecolor=DARK_BG)
             self.bfd_ax = self.bfd_fig.add_subplot(111)
             self.bfd_ax.set_facecolor(DARK_ENTRY_BG)
             self.bfd_canvas_widget = FigureCanvasTkAgg(self.bfd_fig, master=f)
-            self.bfd_canvas_widget.get_tk_widget().grid(row=0, column=0, sticky="nsew")
+            self.bfd_canvas_widget.get_tk_widget().grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
+            self.bfd_stats_var = tk.StringVar(value="Select a file from the Results tab to view byte frequency.")
+            tk.Label(f, textvariable=self.bfd_stats_var, bg=DARK_SURFACE, fg=DARK_FG,
+                     font=("Consolas", 9), padx=8, pady=4, anchor="w").grid(
+                row=2, column=0, sticky="ew", padx=4, pady=(0, 4))
         else:
-            tk.Label(f, text="Install matplotlib for BFD charts", bg=DARK_BG, fg=DARK_WARNING).grid(row=0, column=0)
+            tk.Label(f, text="Install matplotlib for BFD charts", bg=DARK_BG, fg=DARK_WARNING).grid(row=1, column=0)
 
     def _build_findings_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Findings  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(0, weight=1)
+        f.columnconfigure(0, weight=1); f.rowconfigure(2, weight=1)
+        hdr = self._make_tab_header(f, "\u26A0", "Forensic Findings",
+            "Suspicious activities and anti-forensic indicators detected by the correlation engine. "
+            "Severity: CRITICAL (confirmed anti-forensic), HIGH, MEDIUM, LOW. "
+            "Load MFT/USN artifacts and run Correlate for deeper analysis.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
+        # Summary stats bar
+        summary = tk.Frame(f, bg=DARK_SURFACE, padx=8, pady=4)
+        summary.grid(row=1, column=0, columnspan=2, sticky="ew", padx=4, pady=(2, 2))
+        self.findings_summary_var = tk.StringVar(value="No findings yet  |  Run scans and then Correlate to generate findings")
+        tk.Label(summary, textvariable=self.findings_summary_var, bg=DARK_SURFACE, fg=DARK_ACCENT,
+                 font=("Consolas", 9), anchor="w").pack(fill="x")
         cols = ("severity", "score", "category", "title", "offset", "size", "file")
         self.findings_tree = ttk.Treeview(f, columns=cols, show="headings", selectmode="browse")
         for c, t, w in [("severity","Severity",80),("score","Score",60),("category","Category",110),
                          ("title","Title",350),("offset","Offset",110),("size","Size",90),("file","Related File",200)]:
             self.findings_tree.heading(c, text=t); self.findings_tree.column(c, width=w)
-        self.findings_tree.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        self.findings_tree.grid(row=2, column=0, sticky="nsew", padx=4, pady=4)
         sy = ttk.Scrollbar(f, orient="vertical", command=self.findings_tree.yview)
-        sy.grid(row=0, column=1, sticky="ns"); self.findings_tree.configure(yscrollcommand=sy.set)
+        sy.grid(row=2, column=1, sticky="ns"); self.findings_tree.configure(yscrollcommand=sy.set)
         for tag, clr in [("CRITICAL",DARK_ERROR),("HIGH",DARK_PEACH),("MEDIUM",DARK_WARNING),("LOW",DARK_SUBTEXT)]:
             self.findings_tree.tag_configure(tag, foreground=clr)
 
     def _build_timeline_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Timeline  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(0, weight=1)
+        f.columnconfigure(0, weight=1); f.rowconfigure(2, weight=1)
+        hdr = self._make_tab_header(f, "\u23F1", "Forensic Timeline",
+            "Chronological sequence of events correlated from entropy anomalies, MFT timestamps, "
+            "and USN journal records. Events are color-coded by severity.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
+        summary = tk.Frame(f, bg=DARK_SURFACE, padx=8, pady=4)
+        summary.grid(row=1, column=0, columnspan=2, sticky="ew", padx=4, pady=(2, 2))
+        self.timeline_summary_var = tk.StringVar(value="No events yet  |  Run scans, load MFT/USN artifacts, and Correlate to build the timeline")
+        tk.Label(summary, textvariable=self.timeline_summary_var, bg=DARK_SURFACE, fg=DARK_ACCENT,
+                 font=("Consolas", 9), anchor="w").pack(fill="x")
         cols = ("timestamp", "type", "description", "file", "offset")
         self.timeline_tree = ttk.Treeview(f, columns=cols, show="headings", selectmode="browse")
         for c, t, w in [("timestamp","Timestamp",160),("type","Type",130),
                          ("description","Description",400),("file","File",180),("offset","Offset",110)]:
             self.timeline_tree.heading(c, text=t); self.timeline_tree.column(c, width=w)
-        self.timeline_tree.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        self.timeline_tree.grid(row=2, column=0, sticky="nsew", padx=4, pady=4)
         sy = ttk.Scrollbar(f, orient="vertical", command=self.timeline_tree.yview)
-        sy.grid(row=0, column=1, sticky="ns"); self.timeline_tree.configure(yscrollcommand=sy.set)
+        sy.grid(row=2, column=1, sticky="ns"); self.timeline_tree.configure(yscrollcommand=sy.set)
         self.timeline_tree.tag_configure("critical", foreground=DARK_ERROR)
         self.timeline_tree.tag_configure("warning", foreground=DARK_WARNING)
 
     def _build_log_tab(self, nb):
         f = ttk.Frame(nb); nb.add(f, text="  Log  ")
-        f.columnconfigure(0, weight=1); f.rowconfigure(0, weight=1)
+        f.columnconfigure(0, weight=1); f.rowconfigure(1, weight=1)
+        hdr = self._make_tab_header(f, "\u2263", "Activity Log",
+            "Timestamped log of all scan operations, events, and status messages during this session.")
+        hdr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 2))
         self.log_text = tk.Text(f, wrap="word", state="disabled", bg=DARK_ENTRY_BG,
                                  fg=DARK_FG, font=("Consolas", 10), padx=8, pady=8)
-        self.log_text.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        self.log_text.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
+        self.log_text.tag_configure("timestamp", foreground=DARK_ACCENT)
+        self.log_text.tag_configure("separator", foreground=DARK_OVERLAY)
         sy = ttk.Scrollbar(f, orient="vertical", command=self.log_text.yview)
-        sy.grid(row=0, column=1, sticky="ns"); self.log_text.configure(yscrollcommand=sy.set)
+        sy.grid(row=1, column=1, sticky="ns"); self.log_text.configure(yscrollcommand=sy.set)
 
     # ═══════════════════════════════════════════════════════════════
     #  CALLBACKS
@@ -432,7 +524,12 @@ class ForensicAnalyzerApp(tk.Tk):
     def _log(self, msg):
         ts = datetime.datetime.now().strftime("%H:%M:%S")
         self.log_text.configure(state="normal")
-        self.log_text.insert("end", f"[{ts}] {msg}\n"); self.log_text.see("end")
+        if msg.startswith("="):
+            self.log_text.insert("end", f"[{ts}] {msg}\n", "separator")
+        else:
+            self.log_text.insert("end", f"[{ts}] ", "timestamp")
+            self.log_text.insert("end", f"{msg}\n")
+        self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
     def _update_stats(self):
@@ -457,7 +554,30 @@ class ForensicAnalyzerApp(tk.Tk):
         self.progress["value"] = 0; self.status_var.set("Ready"); self.records.clear()
         self.entropy_result = None; self.correlation_result = None
         self.mft_entries.clear(); self.usn_records.clear(); self.journal_gaps.clear()
-        self.heatmap_canvas.delete("all"); self.diskmap_canvas.delete("all"); self._update_stats()
+        # Clear visualizations
+        if HAS_MATPLOTLIB and hasattr(self, 'heatmap_ax'):
+            self.heatmap_ax.clear(); self.heatmap_ax.set_facecolor(DARK_ENTRY_BG)
+            self.heatmap_ax.text(0.5, 0.5, "Run an Entropy Scan to generate the histogram",
+                color=DARK_SUBTEXT, fontsize=12, ha="center", va="center",
+                transform=self.heatmap_ax.transAxes)
+            self.heatmap_ax.set_xticks([]); self.heatmap_ax.set_yticks([])
+            self.heatmap_fig.tight_layout(); self.heatmap_canvas_widget.draw()
+            self.heatmap_stats_var.set("Run an entropy scan to view the histogram.")
+        elif hasattr(self, 'heatmap_canvas'):
+            self.heatmap_canvas.delete("all")
+        self.diskmap_canvas.delete("all")
+        # Reset summary texts
+        self.results_count_var.set("0 files")
+        self.findings_summary_var.set("No findings yet  |  Run scans and then Correlate to generate findings")
+        self.timeline_summary_var.set("No events yet  |  Run scans, load MFT/USN artifacts, and Correlate to build the timeline")
+        self.hex_info_var.set("No data loaded  |  Select a file from Results tab or click a region in the Disk Map")
+        self.diskmap_info_var.set("")
+        if HAS_MATPLOTLIB:
+            if hasattr(self, 'entropy_graph_stats_var'):
+                self.entropy_graph_stats_var.set("Run an entropy scan to view the graph.")
+            if hasattr(self, 'bfd_stats_var'):
+                self.bfd_stats_var.set("Select a file from the Results tab to view byte frequency.")
+        self._update_stats()
 
     def _sort_tree(self, col):
         items = [(self.tree.set(k, col), k) for k in self.tree.get_children("")]
@@ -475,6 +595,7 @@ class ForensicAnalyzerApp(tk.Tk):
     def _insert_record(self, r):
         self.tree.insert("", "end", values=(r.index, os.path.basename(r.output_path), r.label,
             r.category, f"0x{r.offset:012X}", format_size(r.size), f"{r.entropy:.2f}", r.sha256[:16]+"..."))
+        self.results_count_var.set(f"{len(self.tree.get_children())} files")
 
     def _open_output(self):
         d = self.output_var.get().strip()
@@ -514,6 +635,10 @@ class ForensicAnalyzerApp(tk.Tk):
     def _render_hex(self, data, offset):
         self.hex_text.configure(state="normal"); self.hex_text.delete("1.0", "end")
         w = 16
+        # Column header
+        hdr = "OFFSET    " + " ".join(f"{i:02X}" for i in range(w)) + "  |ASCII DECODE     |"
+        self.hex_text.insert("end", hdr + "\n", "header")
+        self.hex_text.insert("end", "\u2500" * len(hdr) + "\n", "header")
         for i in range(0, min(len(data), w * 128), w):
             a = offset + i; lb = data[i:i + w]
             self.hex_text.insert("end", f"{a:08X}  ")
@@ -532,30 +657,131 @@ class ForensicAnalyzerApp(tk.Tk):
         except OSError: return
         freq = compute_byte_frequency(data)
         self.bfd_ax.clear(); self.bfd_ax.set_facecolor(DARK_ENTRY_BG)
-        self.bfd_ax.bar(range(256), freq, color=DARK_ACCENT, width=1.0)
-        self.bfd_ax.set_xlabel("Byte Value", color=DARK_FG, fontsize=9)
-        self.bfd_ax.set_ylabel("Frequency", color=DARK_FG, fontsize=9)
-        self.bfd_ax.tick_params(colors=DARK_FG, labelsize=7)
-        self.bfd_canvas_widget.draw()
 
-    # ── Heatmap ──────────────────────────────────────────────────
+        # Color bars: highlight 0x00 and 0xFF, ASCII printable range in different color
+        colors = []
+        for i in range(256):
+            if i == 0x00 or i == 0xFF:
+                colors.append(DARK_WARNING)
+            elif 32 <= i < 127:
+                colors.append(DARK_SUCCESS)
+            else:
+                colors.append(DARK_ACCENT)
+        self.bfd_ax.bar(range(256), freq, color=colors, width=1.0)
+
+        # Add mean line
+        mean_freq = sum(freq) / 256 if sum(freq) > 0 else 0
+        self.bfd_ax.axhline(y=mean_freq, color=DARK_ERROR, linewidth=1, linestyle="--",
+                             label=f"Mean ({mean_freq:.1f})", alpha=0.7)
+
+        # Mark key byte value ranges
+        self.bfd_ax.set_xlabel("Byte Value (0x00 - 0xFF)", color=DARK_FG, fontsize=10)
+        self.bfd_ax.set_ylabel("Frequency (count)", color=DARK_FG, fontsize=10)
+        self.bfd_ax.set_title("Byte Frequency Distribution", color=DARK_FG, fontsize=11, fontweight="bold")
+        self.bfd_ax.set_xlim(-1, 257)
+        self.bfd_ax.tick_params(colors=DARK_FG, labelsize=7)
+        self.bfd_ax.grid(axis="y", color=DARK_OVERLAY, alpha=0.3, linewidth=0.5)
+        self.bfd_ax.legend(facecolor=DARK_SURFACE, edgecolor=DARK_OVERLAY, labelcolor=DARK_FG, fontsize=8)
+        self.bfd_fig.tight_layout(); self.bfd_canvas_widget.draw()
+
+        # Update stats
+        total_bytes = sum(freq)
+        zero_pct = (freq[0] / total_bytes * 100) if total_bytes > 0 else 0
+        ff_pct = (freq[255] / total_bytes * 100) if total_bytes > 0 else 0
+        nonzero = sum(1 for f in freq if f > 0)
+        max_byte = max(range(256), key=lambda i: freq[i])
+        std_dev = (sum((f - mean_freq) ** 2 for f in freq) / 256) ** 0.5 if total_bytes > 0 else 0
+        uniformity = "HIGH (likely encrypted)" if std_dev < mean_freq * 0.3 and nonzero > 200 else \
+                     "MEDIUM (compressed)" if std_dev < mean_freq * 0.8 else "LOW (structured data)"
+        self.bfd_stats_var.set(
+            f"Bytes analyzed: {total_bytes}  |  "
+            f"Unique values: {nonzero}/256  |  "
+            f"0x00: {zero_pct:.1f}%  |  0xFF: {ff_pct:.1f}%  |  "
+            f"Peak: 0x{max_byte:02X} ({freq[max_byte]})  |  "
+            f"Uniformity: {uniformity}"
+        )
+
+    # ── Heatmap (Histogram) ─────────────────────────────────────
 
     def _draw_heatmap(self):
-        self.heatmap_canvas.delete("all")
+        if not HAS_MATPLOTLIB:
+            if hasattr(self, 'heatmap_canvas'):
+                self.heatmap_canvas.delete("all")
+                if not self.entropy_result or not self.entropy_result.block_results:
+                    self.heatmap_canvas.create_text(self.heatmap_canvas.winfo_width()//2,
+                        self.heatmap_canvas.winfo_height()//2, text="Run Entropy Scan for heatmap",
+                        fill=DARK_SUBTEXT, font=("Segoe UI", 12))
+            return
         if not self.entropy_result or not self.entropy_result.block_results:
-            self.heatmap_canvas.create_text(self.heatmap_canvas.winfo_width()//2,
-                self.heatmap_canvas.winfo_height()//2, text="Run Entropy Scan for heatmap",
-                fill=DARK_SUBTEXT, font=("Segoe UI", 12)); return
-        cw, ch = self.heatmap_canvas.winfo_width(), self.heatmap_canvas.winfo_height()
-        if cw < 10 or ch < 10: return
-        blocks = self.entropy_result.block_results; n = len(blocks)
-        cols = max(1, cw // 4); bw = max(1, cw / cols); bh = max(1, ch / max(1, (n + cols - 1) // cols))
+            self.heatmap_ax.clear(); self.heatmap_ax.set_facecolor(DARK_ENTRY_BG)
+            self.heatmap_ax.text(0.5, 0.5, "Run an Entropy Scan to generate the histogram",
+                color=DARK_SUBTEXT, fontsize=12, ha="center", va="center",
+                transform=self.heatmap_ax.transAxes)
+            self.heatmap_ax.set_xticks([]); self.heatmap_ax.set_yticks([])
+            self.heatmap_fig.tight_layout(); self.heatmap_canvas_widget.draw(); return
+
+        blocks = self.entropy_result.block_results
+        entropies = [b.entropy for b in blocks]
         thr = self.entropy_threshold_var.get()
-        for i, block in enumerate(blocks):
-            x, y = (i % cols) * bw, (i // cols) * bh
-            e = block.entropy
-            color = HEATMAP_LOW if e < 4 else HEATMAP_MEDIUM if e < 7 else HEATMAP_HIGH if e < thr else HEATMAP_CRITICAL
-            self.heatmap_canvas.create_rectangle(x, y, x + bw, y + bh, fill=color, outline="")
+
+        self.heatmap_ax.clear(); self.heatmap_ax.set_facecolor(DARK_ENTRY_BG)
+
+        # Create histogram bins from 0 to 8
+        bins = np.linspace(0, 8.0, 41)  # 40 bins
+        counts, edges, patches = self.heatmap_ax.hist(entropies, bins=bins, edgecolor=DARK_SURFACE, linewidth=0.5)
+
+        # Color each bar based on entropy zone
+        for patch, left_edge in zip(patches, edges[:-1]):
+            mid = left_edge + (edges[1] - edges[0]) / 2
+            if mid < 4.0:
+                patch.set_facecolor(HEATMAP_LOW)
+            elif mid < 7.0:
+                patch.set_facecolor(HEATMAP_MEDIUM)
+            elif mid < thr:
+                patch.set_facecolor(HEATMAP_HIGH)
+            else:
+                patch.set_facecolor(HEATMAP_CRITICAL)
+
+        # Add threshold line
+        self.heatmap_ax.axvline(x=thr, color=DARK_ERROR, linewidth=1.5, linestyle="--",
+                                 label=f"Threshold ({thr:.2f})")
+
+        # Zone labels at top
+        max_count = max(counts) if max(counts) > 0 else 1
+        zone_labels = [
+            (2.0, "Low\n(Text/Empty)", HEATMAP_LOW),
+            (5.5, "Medium\n(Structured)", HEATMAP_MEDIUM),
+            ((7.0 + thr) / 2, "Compressed", HEATMAP_HIGH),
+            ((thr + 8.0) / 2, "Encrypted/\nRandom", HEATMAP_CRITICAL),
+        ]
+        for x, label, color in zone_labels:
+            self.heatmap_ax.text(x, max_count * 0.92, label, color=color,
+                fontsize=7, ha="center", va="top", fontweight="bold", alpha=0.85)
+
+        self.heatmap_ax.set_xlabel("Entropy (bits per byte)", color=DARK_FG, fontsize=10)
+        self.heatmap_ax.set_ylabel("Number of Blocks", color=DARK_FG, fontsize=10)
+        self.heatmap_ax.set_title("Entropy Distribution Histogram", color=DARK_FG, fontsize=11, fontweight="bold")
+        self.heatmap_ax.set_xlim(0, 8.2)
+        self.heatmap_ax.tick_params(colors=DARK_FG, labelsize=8)
+        self.heatmap_ax.legend(facecolor=DARK_SURFACE, edgecolor=DARK_OVERLAY, labelcolor=DARK_FG, fontsize=8)
+        self.heatmap_ax.grid(axis="y", color=DARK_OVERLAY, alpha=0.3, linewidth=0.5)
+        self.heatmap_fig.tight_layout(); self.heatmap_canvas_widget.draw()
+
+        # Update stats text
+        n = len(entropies)
+        low = sum(1 for e in entropies if e < 4.0)
+        med = sum(1 for e in entropies if 4.0 <= e < 7.0)
+        high = sum(1 for e in entropies if 7.0 <= e < thr)
+        crit = sum(1 for e in entropies if e >= thr)
+        avg_e = sum(entropies) / n if n else 0
+        self.heatmap_stats_var.set(
+            f"Total: {n} blocks  |  "
+            f"Low(<4): {low} ({100*low/n:.1f}%)  |  "
+            f"Medium(4-7): {med} ({100*med/n:.1f}%)  |  "
+            f"Compressed(7-{thr:.1f}): {high} ({100*high/n:.1f}%)  |  "
+            f"Encrypted(>{thr:.1f}): {crit} ({100*crit/n:.1f}%)  |  "
+            f"Avg: {avg_e:.2f}"
+        )
 
     # ── Entropy graph ────────────────────────────────────────────
 
@@ -566,16 +792,36 @@ class ForensicAnalyzerApp(tk.Tk):
         offsets = [b.offset for b in blocks]; entropies = [b.entropy for b in blocks]
         thr = self.entropy_threshold_var.get()
         self.entropy_ax.clear(); self.entropy_ax.set_facecolor(DARK_ENTRY_BG)
-        self.entropy_ax.plot(offsets, entropies, color=DARK_ACCENT, linewidth=0.5, alpha=0.8)
-        self.entropy_ax.axhline(y=thr, color=DARK_ERROR, linewidth=1, linestyle="--", label=f"Threshold ({thr:.2f})")
+        self.entropy_ax.plot(offsets, entropies, color=DARK_ACCENT, linewidth=0.5, alpha=0.8, label="Block Entropy")
+        self.entropy_ax.axhline(y=thr, color=DARK_ERROR, linewidth=1.5, linestyle="--", label=f"Threshold ({thr:.2f})")
         self.entropy_ax.fill_between(offsets, entropies, thr, where=[e > thr for e in entropies],
-                                      color=DARK_ERROR, alpha=0.3)
-        self.entropy_ax.set_xlabel("Offset", color=DARK_FG, fontsize=9)
-        self.entropy_ax.set_ylabel("Entropy", color=DARK_FG, fontsize=9)
+                                      color=DARK_ERROR, alpha=0.3, label="Above threshold")
+        # Add zone shading
+        self.entropy_ax.axhspan(0, 4.0, alpha=0.04, color=HEATMAP_LOW)
+        self.entropy_ax.axhspan(4.0, 7.0, alpha=0.04, color=HEATMAP_MEDIUM)
+        self.entropy_ax.axhspan(7.0, thr, alpha=0.04, color=HEATMAP_HIGH)
+        # Add horizontal grid
+        self.entropy_ax.grid(axis="both", color=DARK_OVERLAY, alpha=0.2, linewidth=0.5)
+        self.entropy_ax.set_xlabel("Offset (bytes)", color=DARK_FG, fontsize=10)
+        self.entropy_ax.set_ylabel("Shannon Entropy (bits/byte)", color=DARK_FG, fontsize=10)
+        self.entropy_ax.set_title("Entropy per Block across Source", color=DARK_FG, fontsize=11, fontweight="bold")
         self.entropy_ax.set_ylim(0, 8.5)
         self.entropy_ax.tick_params(colors=DARK_FG, labelsize=8)
-        self.entropy_ax.legend(facecolor=DARK_SURFACE, edgecolor=DARK_OVERLAY, labelcolor=DARK_FG, fontsize=8)
+        self.entropy_ax.legend(facecolor=DARK_SURFACE, edgecolor=DARK_OVERLAY, labelcolor=DARK_FG, fontsize=8, loc="upper right")
         self.entropy_fig.tight_layout(); self.entropy_canvas_widget.draw()
+
+        # Update stats
+        above = sum(1 for e in entropies if e >= thr)
+        avg_e = sum(entropies) / len(entropies) if entropies else 0
+        min_e = min(entropies) if entropies else 0
+        max_e = max(entropies) if entropies else 0
+        anomaly_ct = len(self.entropy_result.anomaly_regions)
+        wipe_ct = len(self.entropy_result.wipe_regions)
+        self.entropy_graph_stats_var.set(
+            f"Blocks: {len(entropies)}  |  "
+            f"Min: {min_e:.2f}  |  Max: {max_e:.2f}  |  Avg: {avg_e:.2f}  |  "
+            f"Above threshold: {above}  |  Anomaly regions: {anomaly_ct}  |  Wipe regions: {wipe_ct}"
+        )
 
     # ── Disk map ─────────────────────────────────────────────────
 
@@ -607,6 +853,14 @@ class ForensicAnalyzerApp(tk.Tk):
                 if idx < len(self.entropy_result.block_results):
                     block = self.entropy_result.block_results[idx]
                     self._show_hex_offset(block.offset); self._selected_diskmap_block = block
+                    # Update disk map info bar
+                    status = "Zero-filled" if block.is_zero_filled else \
+                             f"Wipe: {block.wipe_pattern}" if block.wipe_pattern else \
+                             "Known signature" if block.has_magic_bytes else \
+                             "HIGH ENTROPY" if block.entropy > self.entropy_threshold_var.get() else "Normal"
+                    self.diskmap_info_var.set(
+                        f"Block #{idx}  |  Offset: 0x{block.offset:X}  |  "
+                        f"Entropy: {block.entropy:.3f}  |  Status: {status}")
                 break
 
     def _extract_region(self):
@@ -732,19 +986,40 @@ class ForensicAnalyzerApp(tk.Tk):
 
     def _populate_findings(self):
         for r in self.findings_tree.get_children(): self.findings_tree.delete(r)
-        if not self.correlation_result: return
-        for f in self.correlation_result.findings:
+        if not self.correlation_result:
+            self.findings_summary_var.set("No findings yet  |  Run scans and then Correlate to generate findings")
+            return
+        findings = self.correlation_result.findings
+        for f in findings:
             self.findings_tree.insert("", "end", values=(f.severity, f.score, f.category, f.title,
                 f"0x{f.offset:X}" if f.offset else "-", format_size(f.size) if f.size else "-",
                 f.related_file or "-"), tags=(f.severity,))
+        # Update summary
+        sev_counts = Counter(f.severity for f in findings)
+        total_score = self.correlation_result.total_suspicion_score
+        verdict = "CONFIRMED ANTI-FORENSIC ACTIVITY" if total_score >= SUSPICION_CRITICAL_THRESHOLD else "Suspicious indicators found" if total_score > 0 else "Clean"
+        self.findings_summary_var.set(
+            f"Total: {len(findings)} findings  |  "
+            f"CRITICAL: {sev_counts.get('CRITICAL', 0)}  |  HIGH: {sev_counts.get('HIGH', 0)}  |  "
+            f"MEDIUM: {sev_counts.get('MEDIUM', 0)}  |  LOW: {sev_counts.get('LOW', 0)}  |  "
+            f"Score: {total_score}  |  Verdict: {verdict}")
 
     def _populate_timeline(self):
         for r in self.timeline_tree.get_children(): self.timeline_tree.delete(r)
-        if not self.correlation_result: return
-        for e in self.correlation_result.timeline[:2000]:
+        if not self.correlation_result:
+            self.timeline_summary_var.set("No events yet  |  Run scans, load MFT/USN artifacts, and Correlate to build the timeline")
+            return
+        events = self.correlation_result.timeline[:2000]
+        for e in events:
             self.timeline_tree.insert("", "end", values=(
                 e.timestamp.strftime("%Y-%m-%d %H:%M:%S"), e.event_type, e.description,
                 e.related_file or "-", f"0x{e.offset:X}" if e.offset else "-"), tags=(e.severity,))
+        # Update summary
+        type_counts = Counter(e.event_type for e in events)
+        total_events = len(self.correlation_result.timeline)
+        type_summary = "  |  ".join(f"{t}: {c}" for t, c in sorted(type_counts.items(), key=lambda x: -x[1])[:5])
+        shown_note = f"  |  (showing {len(events)} of {total_events})" if total_events > 2000 else ""
+        self.timeline_summary_var.set(f"Total events: {total_events}{shown_note}  |  {type_summary}")
 
     # ── Quarantine ───────────────────────────────────────────────
 
