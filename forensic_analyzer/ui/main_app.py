@@ -134,10 +134,12 @@ class ForensicAnalyzerApp(tk.Tk):
 
     def _build_ui(self) -> None:
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(5, weight=1)
+        # Row 7 = notebook gets ALL remaining vertical space
+        self.rowconfigure(7, weight=1)
 
-        # Title bar
-        tf = ttk.Frame(self); tf.grid(row=0, column=0, sticky="ew", padx=16, pady=(10, 0))
+        # ── ROW 0: Title bar ─────────────────────────────────────
+        tf = ttk.Frame(self)
+        tf.grid(row=0, column=0, sticky="ew", padx=16, pady=(10, 0))
         ttk.Label(tf, text="ForensicAnalyzer", style="Title.TLabel").pack(side="left")
         ttk.Label(tf, text=f"v{VERSION} — Entropy-Mapping & File Recovery",
                   style="Subtitle.TLabel").pack(side="left", padx=(12, 0), pady=(4, 0))
@@ -146,28 +148,33 @@ class ForensicAnalyzerApp(tk.Tk):
         self.quarantine_btn.pack(side="right", padx=4)
         ttk.Button(tf, text="Write-Block", command=self._toggle_write_block).pack(side="right", padx=4)
 
-        # Source/Output
+        # ── ROW 1: Source / Output / USB ─────────────────────────
         sf = ttk.LabelFrame(self, text="  Source & Output  ")
-        sf.grid(row=1, column=0, sticky="ew", padx=16, pady=(8, 2)); sf.columnconfigure(1, weight=1)
-        ttk.Label(sf, text="Source:").grid(row=0, column=0, sticky="w", padx=8, pady=4)
-        ttk.Entry(sf, textvariable=self.source_var).grid(row=0, column=1, sticky="ew", padx=4, pady=4)
-        ttk.Button(sf, text="Browse", command=self._browse_source).grid(row=0, column=2, padx=4, pady=4)
-        ttk.Label(sf, text="Output:").grid(row=1, column=0, sticky="w", padx=8, pady=4)
-        ttk.Entry(sf, textvariable=self.output_var).grid(row=1, column=1, sticky="ew", padx=4, pady=4)
-        ttk.Button(sf, text="Browse", command=self._browse_output).grid(row=1, column=2, padx=4, pady=4)
-        ttk.Label(sf, text="USB:").grid(row=2, column=0, sticky="w", padx=8, pady=4)
+        sf.grid(row=1, column=0, sticky="ew", padx=16, pady=(8, 2))
+        sf.columnconfigure(1, weight=1)
+        ttk.Label(sf, text="Source:").grid(row=0, column=0, sticky="w", padx=8, pady=3)
+        ttk.Entry(sf, textvariable=self.source_var).grid(row=0, column=1, sticky="ew", padx=4, pady=3)
+        ttk.Button(sf, text="Browse", command=self._browse_source).grid(row=0, column=2, padx=4, pady=3)
+        ttk.Label(sf, text="Output:").grid(row=1, column=0, sticky="w", padx=8, pady=3)
+        ttk.Entry(sf, textvariable=self.output_var).grid(row=1, column=1, sticky="ew", padx=4, pady=3)
+        ttk.Button(sf, text="Browse", command=self._browse_output).grid(row=1, column=2, padx=4, pady=3)
+        ttk.Label(sf, text="USB:").grid(row=2, column=0, sticky="w", padx=8, pady=3)
         self.usb_combo = ttk.Combobox(sf, textvariable=self.usb_choice_var, state="readonly", values=[])
-        self.usb_combo.grid(row=2, column=1, sticky="ew", padx=4, pady=4)
+        self.usb_combo.grid(row=2, column=1, sticky="ew", padx=4, pady=3)
         self.usb_combo.bind("<<ComboboxSelected>>", self._on_usb_sel)
-        bf = ttk.Frame(sf); bf.grid(row=2, column=2, padx=4, pady=4)
+        bf = ttk.Frame(sf)
+        bf.grid(row=2, column=2, padx=4, pady=3)
         ttk.Button(bf, text="Refresh", command=lambda: self._refresh_usb(True)).pack(side="left", padx=(0, 4))
         self.use_usb_btn = ttk.Button(bf, text="Use USB", command=self._use_usb, state="disabled")
         self.use_usb_btn.pack(side="left")
 
-        # Options
+        # ── ROW 2: Options (scan mode, threshold slider, file types) ──
         of = ttk.LabelFrame(self, text="  Recovery & Entropy Options  ")
-        of.grid(row=2, column=0, sticky="ew", padx=16, pady=2); of.columnconfigure(1, weight=1)
-        mf = ttk.Frame(of); mf.grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 2))
+        of.grid(row=2, column=0, sticky="ew", padx=16, pady=2)
+        of.columnconfigure(1, weight=1)
+
+        mf = ttk.Frame(of)
+        mf.grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(4, 2))
         ttk.Label(mf, text="Scan Mode:").pack(side="left", padx=(0, 6))
         for v, l in [("quick", "Quick"), ("standard", "Standard"), ("deep", "Deep")]:
             ttk.Radiobutton(mf, text=l, variable=self.scan_mode_var, value=v,
@@ -177,8 +184,8 @@ class ForensicAnalyzerApp(tk.Tk):
         ttk.Label(mf, text="Block:").pack(side="left", padx=(16, 4))
         ttk.Entry(mf, width=8, textvariable=self.block_size_var).pack(side="left")
 
-        # Threshold slider
-        sl = ttk.Frame(of); sl.grid(row=1, column=0, columnspan=3, sticky="ew", padx=8, pady=2)
+        sl = ttk.Frame(of)
+        sl.grid(row=1, column=0, columnspan=3, sticky="ew", padx=8, pady=2)
         ttk.Label(sl, text="Entropy Threshold:").pack(side="left", padx=(0, 6))
         ttk.Scale(sl, from_=7.0, to=8.0, variable=self.entropy_threshold_var,
                   orient="horizontal", length=300,
@@ -187,24 +194,27 @@ class ForensicAnalyzerApp(tk.Tk):
         self.threshold_lbl = ttk.Label(sl, text=f"{DEFAULT_ENTROPY_THRESHOLD:.2f}")
         self.threshold_lbl.pack(side="left")
 
-        # File types
-        tpf = ttk.Frame(of); tpf.grid(row=2, column=0, columnspan=3, sticky="ew", padx=8, pady=(2, 4))
+        tpf = ttk.Frame(of)
+        tpf.grid(row=2, column=0, columnspan=3, sticky="ew", padx=8, pady=(2, 2))
         cats: dict[str, list] = {}
         for sig in SIGNATURES:
             cats.setdefault(sig.category, []).append(sig)
         col = 0
         for cat, sigs in cats.items():
-            cf = ttk.Frame(tpf); cf.grid(row=0, column=col, sticky="nw", padx=(0, 16))
+            cf = ttk.Frame(tpf)
+            cf.grid(row=0, column=col, sticky="nw", padx=(0, 16))
             ttk.Label(cf, text=cat.upper(), style="Category.TLabel").pack(anchor="w")
             for sig in sigs:
                 ttk.Checkbutton(cf, text=f"{sig.extension.upper()}", variable=self.signature_vars[sig.key]).pack(anchor="w", padx=(8, 0))
             col += 1
-        btf = ttk.Frame(of); btf.grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(0, 6))
+        btf = ttk.Frame(of)
+        btf.grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(0, 4))
         ttk.Button(btf, text="Select All", command=lambda: [v.set(True) for v in self.signature_vars.values()]).pack(side="left", padx=(0, 6))
         ttk.Button(btf, text="Deselect All", command=lambda: [v.set(False) for v in self.signature_vars.values()]).pack(side="left")
 
-        # Action bar
-        af = ttk.Frame(self); af.grid(row=3, column=0, sticky="ew", padx=16, pady=(6, 0))
+        # ── ROW 3: Action buttons ────────────────────────────────
+        af = ttk.Frame(self)
+        af.grid(row=3, column=0, sticky="ew", padx=16, pady=(6, 0))
         self.start_btn = ttk.Button(af, text="Start Recovery", style="Accent.TButton", command=self._start_recovery)
         self.start_btn.pack(side="left", padx=(0, 4))
         self.entropy_btn = ttk.Button(af, text="Entropy Scan", style="Accent.TButton", command=self._start_entropy_scan)
@@ -220,15 +230,16 @@ class ForensicAnalyzerApp(tk.Tk):
         ttk.Button(af, text="Load USN", command=self._load_usn).pack(side="right", padx=(4, 0))
         ttk.Button(af, text="Correlate", command=self._run_correlation).pack(side="right", padx=(4, 0))
 
-        # Progress
-        pf = ttk.Frame(self); pf.grid(row=4, column=0, sticky="ew", padx=16, pady=(4, 0))
+        # ── ROW 4: Progress bar ──────────────────────────────────
+        pf = ttk.Frame(self)
+        pf.grid(row=4, column=0, sticky="ew", padx=16, pady=(4, 0))
         pf.columnconfigure(0, weight=1)
         self.progress = ttk.Progressbar(pf, mode="determinate")
         self.progress.grid(row=0, column=0, sticky="ew")
 
-        # Stats dashboard
+        # ── ROW 5: Stats dashboard ───────────────────────────────
         self.stats_frame = ttk.Frame(self)
-        self.stats_frame.grid(row=4, column=0, sticky="ew", padx=16, pady=(24, 0))
+        self.stats_frame.grid(row=5, column=0, sticky="ew", padx=16, pady=(4, 0))
         stat_names = ["Files Recovered", "Total Size", "Scan Time", "Images",
                       "Documents", "Media", "Anomaly Regions", "Suspicion Score"]
         self.stat_labels: dict[str, tk.Label] = {}
@@ -236,14 +247,21 @@ class ForensicAnalyzerApp(tk.Tk):
             self.stats_frame.columnconfigure(i, weight=1)
             inner = tk.Frame(self.stats_frame, bg=DARK_SURFACE, padx=8, pady=4)
             inner.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 3, 0))
-            vl = tk.Label(inner, text="0", bg=DARK_SURFACE, fg=DARK_SUCCESS, font=("Segoe UI", 12, "bold"))
+            vl = tk.Label(inner, text="0", bg=DARK_SURFACE, fg=DARK_SUCCESS,
+                          font=("Segoe UI", 12, "bold"))
             vl.pack()
-            tk.Label(inner, text=name, bg=DARK_SURFACE, fg=DARK_SUBTEXT, font=("Segoe UI", 8)).pack()
+            tk.Label(inner, text=name, bg=DARK_SURFACE, fg=DARK_SUBTEXT,
+                     font=("Segoe UI", 8)).pack()
             self.stat_labels[name] = vl
 
-        # Notebook
+        # ── ROW 6: Status bar ────────────────────────────────────
+        stf = ttk.Frame(self)
+        stf.grid(row=6, column=0, sticky="ew", padx=16, pady=(4, 0))
+        ttk.Label(stf, textvariable=self.status_var, style="Status.TLabel").pack(fill="x")
+
+        # ── ROW 7: Notebook (gets all remaining space) ───────────
         nb = ttk.Notebook(self)
-        nb.grid(row=5, column=0, sticky="nsew", padx=16, pady=(6, 4))
+        nb.grid(row=7, column=0, sticky="nsew", padx=16, pady=(6, 8))
         self._build_results_tab(nb)
         self._build_heatmap_tab(nb)
         self._build_entropy_graph_tab(nb)
@@ -253,10 +271,6 @@ class ForensicAnalyzerApp(tk.Tk):
         self._build_findings_tab(nb)
         self._build_timeline_tab(nb)
         self._build_log_tab(nb)
-
-        # Status
-        stf = ttk.Frame(self); stf.grid(row=6, column=0, sticky="ew", padx=16, pady=(2, 8))
-        ttk.Label(stf, textvariable=self.status_var, style="Status.TLabel").pack(fill="x")
 
     # ── Tab builders ─────────────────────────────────────────────
 
